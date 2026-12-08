@@ -12,11 +12,12 @@
 |---|---|---|
 | ভিত্তি | 💡, ১–৩ | Back stack, destination, `NavController`, `NavHost`, `NavBackStackEntry`, single-Activity; হাতে navigation লিখে library-র দরকার বোঝা; setup ও প্রথম NavHost |
 | Data পাঠানো | ৪–৫ | **Type-safe route** — primitive, optional, enum, list, আর **custom object** (custom `NavType`, `typeMap`) |
-| Back stack নিয়ন্ত্রণ | ৬–৭ | `popUpTo`, `inclusive`, `launchSingleTop`, `saveState`, `restoreState`; Back, Up, predictive back |
-| Screen-এর মধ্যে যোগাযোগ | ৮–১০ | Result ফেরত, ViewModel থেকে navigation, dialog destination, transition |
-| বড় app-এর গঠন | ১১–১৩ | **Nested graph**, graph-scoped ViewModel, feature ভাগ; **navigation state** পড়া ও `AppState` holder; bottom nav-এ প্রতি tab-এর নিজস্ব back stack |
-| বাইরে থেকে প্রবেশ | ১৪ | Deep link, notification, conditional (login) navigation |
-| যাচাই ও ভবিষ্যৎ | ১৫–১৬ | Navigation test; Navigation 3 |
+| Back stack নিয়ন্ত্রণ | ৬–৭ | `popUpTo`, `inclusive`, `launchSingleTop`, `saveState`, `restoreState`; double tap আটকানো; Back, Up, predictive back |
+| Screen-এর মধ্যে যোগাযোগ | ৮–১০ | Result ফেরত, ViewModel থেকে navigation, dialog ও bottom sheet destination, transition, shared element |
+| বড় app-এর গঠন | ১১–১৪ | **Nested graph**, graph-scoped ViewModel, multi-module ভাগ; **navigation state** পড়া ও `AppState` holder; bottom nav-এ প্রতি tab-এর back stack, `clearBackStack`; adaptive navigation (rail, drawer, list-detail) |
+| App-এর বাইরে-ভেতরে | ১৫ | Deep link, `adb` দিয়ে পরীক্ষা, notification, conditional (login) navigation; share/browser/photo picker |
+| যাচাই | ১৬ | Navigation test, Robolectric, process death |
+| ভবিষ্যৎ ও অতীত | ১৭–১৮ | Navigation 3 (scene, result, deep link); Fragment + Safe Args ও migration |
 
 ---
 
@@ -100,7 +101,7 @@ fun ManualNavApp() {
 | List-এ ফিরলে scroll position হারায় | List composable composition থেকে সরে গিয়েছিল; saveable state holder নেই |
 | Deep link, animation, tab-এর আলাদা stack | সব নিজে লিখতে হবে |
 
-Navigation library এই সব দেয়। (মজার কথা: Navigation 3 ঠিক এই "back stack = তোমার list" ধারণাকেই official বানিয়েছে, বাকি সমস্যাগুলো সমাধান করে — শেষ অংশে।)
+Navigation library এই সব দেয়। (মজার কথা: Navigation 3 ঠিক এই "back stack = তোমার list" ধারণাকেই official বানিয়েছে, বাকি সমস্যাগুলো সমাধান করে — অংশ ১৭-এ।)
 
 ### কেন Navigation library
 
@@ -491,6 +492,45 @@ navController.navigate(SearchGraph) {
 
 > System Back NavHost নিজেই handle করে — তোমাকে কিছু করতে হয় না। নিজের "back" বাটনে সাধারণত `navigateUp()`।
 
+### একই click দুবার — double navigation আটকানো
+
+দ্রুত দুবার tap করলে, বা transition চলাকালীন আবার tap করলে, একই screen দুবার stack-এ ওঠে — Back চাপলে একই Detail আবার আসে। `launchSingleTop` এটা সবসময় আটকায় না (argument আলাদা হলে, বা আগের screen তখনো animate করছে)।
+
+সমাধান: যে screen **এখন RESUMED না** (transition চলছে, বা ইতিমধ্যে চলে যাচ্ছে), তার click ফেলে দাও:
+
+```kotlin
+// lifecycle-runtime-compose 2.8+
+import androidx.lifecycle.compose.dropUnlessResumed
+
+composable<NotesList> {
+    NotesRoute(
+        onNoteClick = { id -> navController.navigate(NoteDetail(id)) },    // ⚠️ double tap-এ দুবার
+    )
+}
+
+composable<NotesList> {
+    NotesRoute(
+        onNewNote = dropUnlessResumed { navController.navigate(NewNoteFlow) },   // ✅
+    )
+}
+```
+
+`dropUnlessResumed { }` একটা `() -> Unit` বানায় — শুধু তখন চলে যখন **এই destination-এর** entry RESUMED। প্রথম tap-এ navigate শুরু হলেই entry RESUMED থেকে নেমে যায়, দ্বিতীয় tap ফেলে দেওয়া হয়। Argument-সহ callback-এ (`(Long) -> Unit`) একই যুক্তি হাতে:
+
+```kotlin
+composable<NotesList> { entry ->
+    NotesRoute(
+        onNoteClick = { id ->
+            if (entry.lifecycle.currentState == Lifecycle.State.RESUMED) {
+                navController.navigate(NoteDetail(id))
+            }
+        },
+    )
+}
+```
+
+> Up বাটনেও একই সমস্যা — দুবার চাপলে দুই ধাপ পেছনে। `onBack = dropUnlessResumed { navController.navigateUp() }`।
+
 ---
 
 ## 7️⃣ Back, Up ও predictive back
@@ -599,7 +639,7 @@ LaunchedEffect(Unit) {
 
 ---
 
-## 🔟 Dialog destination ও transition animation
+## 🔟 Dialog, bottom sheet destination ও transition animation
 
 ### Dialog destination
 
@@ -611,6 +651,89 @@ navController.navigate(ConfirmDelete(noteId))
 ```
 
 Back stack-এ বসে, Back চাপলে বন্ধ, deep link-ও দেওয়া যায়। সরল নিশ্চিতকরণ dialog-এর জন্য screen-এর local state (`var show by remember`, 7.4) যথেষ্ট — dialog destination তখন, যখন একাধিক screen থেকে খোলে বা নিজের ViewModel লাগে।
+
+### Bottom sheet destination
+
+Sort/filter-এর মতো sheet একাধিক screen থেকে খোলে বা নিজের ViewModel লাগে — তখন sheet-কেও destination বানানো যায়। Navigation-এর বাইরের library `androidx.compose.material:material-navigation` এটা দেয় (⚠️ ভেতরে **Material 2**-এর sheet; Material 3-এর জন্য release page দেখো):
+
+```kotlin
+// libs: androidx.compose.material:material-navigation — version যাচাই করো
+@Serializable data class SortSheet(val current: SortOrder)
+
+@Composable
+fun StudyNavHostWithSheets() {
+    val bottomSheetNavigator = rememberBottomSheetNavigator()
+    val navController = rememberNavController(bottomSheetNavigator)     // ① navigator যোগ
+
+    ModalBottomSheetLayout(bottomSheetNavigator) {                       // ② NavHost-কে ঘিরে
+        NavHost(navController, startDestination = NotesList) {
+            composable<NotesList> { /* ... onSortClick = { navController.navigate(SortSheet(current)) } */ }
+            bottomSheet<SortSheet> { entry ->                            // ③ sheet destination
+                val args = entry.toRoute<SortSheet>()
+                SortSheetContent(
+                    selected = args.current,
+                    onPick = { order ->
+                        navController.sendResult("sort", order)          // অংশ ৮-এর helper
+                    },
+                )
+            }
+        }
+    }
+}
+```
+
+- Sheet back stack-এ বসে — Back বা নিচে টানলে pop।
+- সিদ্ধান্ত: একটা screen-এর নিজস্ব sheet হলে **screen-local state + `ModalBottomSheet`** (7.4) সহজ ও Material 3। Destination শুধু যখন বহু জায়গা থেকে খোলে, deep link লাগে, বা নিজের ViewModel লাগে।
+
+### Shared element transition — list থেকে detail
+
+নোটের শিরোনাম list থেকে Detail-এর top-এ "উড়ে" যায়। দুটো scope লাগে: `SharedTransitionScope` (পুরো NavHost-কে ঘিরে) আর `AnimatedVisibilityScope` (প্রতিটা `composable { }`-এর receiver নিজেই):
+
+```kotlin
+@Composable
+fun StudyNavHostShared(navController: NavHostController) {
+    SharedTransitionLayout {                                             // ① সব destination-এর ওপরে
+        NavHost(navController, startDestination = NotesList) {
+            composable<NotesList> {
+                NotesListShared(
+                    sharedScope = this@SharedTransitionLayout,
+                    animatedScope = this@composable,                     // ② এই destination-এর animation
+                    onNoteClick = { id -> navController.navigate(NoteDetail(id)) },
+                )
+            }
+            composable<NoteDetail> { entry ->
+                NoteDetailShared(
+                    noteId = entry.toRoute<NoteDetail>().noteId,
+                    sharedScope = this@SharedTransitionLayout,
+                    animatedScope = this@composable,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun NoteTitle(
+    note: Note,
+    sharedScope: SharedTransitionScope,
+    animatedScope: AnimatedVisibilityScope,
+    style: TextStyle,
+) = with(sharedScope) {
+    Text(
+        note.title,
+        style = style,
+        modifier = Modifier.sharedBounds(
+            sharedContentState = rememberSharedContentState(key = "title-${note.id}"),   // ③ দুই screen-এ একই key
+            animatedVisibilityScope = animatedScope,
+        ),
+    )
+}
+```
+
+- ③ List-এর item আর Detail-এর শিরোনাম একই key পেলে Compose দুটোকে জোড়া লাগিয়ে animate করে। Key-তে ID রাখো, নইলে সব item একসাথে মেলে।
+- ছবির জন্য `sharedElement(...)` (একই content), লেখা/কার্ডের জন্য `sharedBounds(...)` (content বদলায়, সীমানা মেলে)।
+- Scope দুটো অনেক স্তর নিচে পাঠাতে হলে `CompositionLocal` বানাও (`LocalSharedTransitionScope`) — প্রতিটা composable-এ parameter টানতে হয় না।
+- Predictive back-এর সাথে shared element-ও টানার সাথে সাথে animate হয় (নতুন Navigation version-এ)।
 
 ### Transition
 
@@ -630,7 +753,7 @@ composable<NoteEditor>(
 ) { /* ... */ }
 ```
 
-Tab বদলে slide না, শুধু fade ভালো দেখায় — lambda-র ভেতরে `initialState.destination` / `targetState.destination` দেখে আলাদা transition ফেরত দিতে পারো। List থেকে detail-এ ছবি "উড়ে যাওয়া" — `SharedTransitionLayout` (অধ্যায় ১১)।
+Tab বদলে slide না, শুধু fade ভালো দেখায় — lambda-র ভেতরে `initialState.destination` / `targetState.destination` দেখে আলাদা transition ফেরত দিতে পারো। List থেকে detail-এ শিরোনাম বা ছবি "উড়ে যাওয়া" — নিচে shared element।
 
 ---
 
@@ -924,6 +1047,64 @@ fun StudyNavHost(
 }
 ```
 
+### Multi-module navigation — feature `api` / `impl`
+
+বড় app-এ প্রতিটা feature আলাদা Gradle module। সমস্যা: `notes` feature `search`-এর Detail-এ যেতে চায় — কিন্তু feature module একে অপরের ওপর নির্ভর করলে build ধীর আর চক্র (cycle) তৈরি হয়। সমাধান: প্রতি feature দুই ভাগ।
+
+```mermaid
+flowchart TD
+  App[":app — NavHost জোড়া লাগায়"] --> NI[":feature:notes:impl"]
+  App --> SI[":feature:search:impl"]
+  App --> NA[":feature:notes:api"]
+  App --> SA[":feature:search:api"]
+  NI --> NA
+  NI --> SA
+  SI --> SA
+  SI --> NA
+```
+
+| Module | কী থাকে | কে নির্ভর করে |
+|---|---|---|
+| `:feature:notes:api` | শুধু route (`@Serializable`) আর `NavController.navigateToNote()` | যে কেউ — খুব ছোট, কম বদলায় |
+| `:feature:notes:impl` | Screen, ViewModel, `NavGraphBuilder.notesGraph()` | শুধু `:app` |
+
+```kotlin
+// :feature:notes:api — NotesRoutes.kt
+@Serializable object NotesGraph
+@Serializable data class NoteDetail(val noteId: Long)
+
+fun NavController.navigateToNote(id: Long, navOptions: NavOptions? = null) =
+    navigate(NoteDetail(id), navOptions)
+```
+
+```kotlin
+// :feature:search:impl — search NoteDetail-এ যায়, কিন্তু notes:impl চেনে না
+fun NavGraphBuilder.searchGraph(onOpenNote: (Long) -> Unit) {
+    navigation<SearchGraph>(startDestination = Search) {
+        composable<Search> { SearchRoute(onOpenNote = onOpenNote) }
+    }
+}
+```
+
+```kotlin
+// :app — একমাত্র জায়গা যে সব impl চেনে
+searchGraph(onOpenNote = navController::navigateToNote)
+notesGraph(/* ... */)
+```
+
+```kotlin
+// :feature:notes:api/build.gradle.kts
+plugins {
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.serialization)       // route @Serializable — api module-এই লাগে
+}
+dependencies { implementation(libs.androidx.navigation.compose) }
+```
+
+- Feature module-এর ভেতরে কোথাও `NavController` যায় না — শুধু lambda। তাই `:feature:search:impl`-কে `:feature:notes:impl` জানতে হয় না।
+- `impl` বদলালে শুধু সেটা আর `:app` আবার build হয়; অন্য feature না।
+- ছোট app-এ (৩–৪ feature) এক module-এ package ভাগই যথেষ্ট — module ভাগ তখন, যখন build সময় বা দল বড় হয়।
+
 ### Nested `NavHost` — আলাদা NavController সহ (সাধারণত এড়াও)
 
 কখনো কেউ প্রতি tab-এর ভেতরে আলাদা `NavHost` আর আলাদা `rememberNavController()` রাখে:
@@ -1140,11 +1321,118 @@ fun navigateToTopLevel(tl: TopLevelDestination, currentTopLevel: TopLevelDestina
 
 `NoteDetail`, `NoteEditor`, `NewNoteFlow` কোনো tab graph-এর ভেতরে না — MainGraph-এর সরাসরি child। তাই সেখানে `currentTopLevel == null`, bottom bar লুকায়, screen পুরো জায়গা পায়। Detail-এ Back চাপলে যে tab থেকে এসেছিলে সেখানে ফেরে।
 
-> Bottom bar দেখানো/লুকানো একটা **ডিজাইন সিদ্ধান্ত**। Detail-এ bar রাখতে চাইলে Detail-কে প্রতিটা tab graph-এর ভেতরে রাখতে হবে — কিন্তু একই route class দুই graph-এ রাখা যায় না। তখন tab-অনুযায়ী আলাদা route (`NotesTabDetail`, `SearchTabDetail`) বা Navigation 3-এর per-tab back stack (শেষ অংশ)।
+> Bottom bar দেখানো/লুকানো একটা **ডিজাইন সিদ্ধান্ত**। Detail-এ bar রাখতে চাইলে Detail-কে প্রতিটা tab graph-এর ভেতরে রাখতে হবে — কিন্তু একই route class দুই graph-এ রাখা যায় না। তখন tab-অনুযায়ী আলাদা route (`NotesTabDetail`, `SearchTabDetail`) বা Navigation 3-এর per-tab back stack (অংশ ১৭)।
+
+### Logout-এ tab-এর saved state মোছা — `clearBackStack`
+
+`saveState = true` দিয়ে save করা tab stack NavController-এর ভেতরে থেকে যায় — শুধু `popUpTo(graph.id) { inclusive = true }` এগুলো মোছে না। ফলে: user A logout, user B login, "খোঁজো" tab চাপলে **A-র** খোঁজার পাতা `restoreState`-এ ফিরে আসে।
+
+```kotlin
+// StudyAppState-এ
+fun logout() {
+    navController.navigate(AuthGraph) {
+        popUpTo(navController.graph.id) { inclusive = true }    // saveState নেই — এখনকার stack মুছে
+    }
+    TopLevelDestination.entries.forEach { tl ->
+        navController.clearBackStack(tl.graph)                  // ① আগে save করা প্রতিটা tab stack মুছে
+    }
+}
+```
+
+① `clearBackStack(route)` — ওই route-এর জন্য save করা state মুছে দেয়, তার ViewModel-ও clear হয় (version অনুযায়ী overload যাচাই করো: `clearBackStack<NotesGraph>()` বা `clearBackStack(NotesGraph)`)। Login/logout-এর মতো "নতুন ব্যবহারকারী" মুহূর্তে সবসময় এটা করো।
 
 ---
 
-## 1️⃣4️⃣ Deep link
+## 1️⃣4️⃣ Adaptive navigation — phone, foldable, tablet
+
+একই app phone-এ bottom bar, tablet-এ পাশে rail, বড় screen-এ drawer — আর tablet-এ list ও detail পাশাপাশি। দুটো আলাদা সমস্যা:
+
+| সমস্যা | Tool |
+|---|---|
+| Top-level tab কোথায় দেখাবে (bar/rail/drawer) | `NavigationSuiteScaffold` |
+| এক screen-এ list + detail পাশাপাশি | `ListDetailPaneScaffold` (বা Navigation 3-এর scene, অংশ ১৭) |
+
+### ধাপ ১: `NavigationSuiteScaffold` দিয়ে shell
+
+অংশ ১৩-এর `NavigationBar`-ওয়ালা `Scaffold` বদলে:
+
+```kotlin
+// libs: androidx.compose.material3:material3-adaptive-navigation-suite — version যাচাই করো
+@Composable
+fun StudyAdaptiveApp(isLoggedIn: Boolean, appState: StudyAppState = rememberStudyAppState()) {
+    val current = appState.currentTopLevel
+    val adaptiveInfo = currentWindowAdaptiveInfo()
+
+    val layoutType = if (appState.showBottomBar) {
+        NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)   // ① জানালার মাপ দেখে
+    } else {
+        NavigationSuiteType.None                                                // ② Detail/Editor-এ লুকাও
+    }
+
+    NavigationSuiteScaffold(
+        layoutType = layoutType,
+        navigationSuiteItems = {
+            TopLevelDestination.entries.forEach { tl ->
+                val selected = tl == current
+                item(
+                    selected = selected,
+                    onClick = { appState.navigateToTopLevel(tl) },
+                    icon = { Icon(if (selected) tl.selectedIcon else tl.icon, contentDescription = null) },
+                    label = { Text(tl.label) },
+                )
+            }
+        },
+    ) {
+        StudyNavHost(appState.navController, isLoggedIn)
+    }
+}
+```
+
+- ① Compact width-এ bottom bar, medium-এ rail, expanded-এ (কিছু ক্ষেত্রে) drawer — নিজে `if (width > 600.dp)` লিখতে হয় না।
+- Navigation-এর যুক্তি (`navigateToTopLevel`, `saveState`) একটুও বদলায় না — শুধু **কোথায় দেখাবে** বদলায়। AppState holder রাখার এটাই লাভ।
+
+### ধাপ ২: list-detail — একটা destination-এর ভেতরে দুই pane
+
+Tablet-এ NotesList-এ চাপলে Detail নতুন screen না, ডানে খোলে; phone-এ আগের মতো পুরো screen। Navigation 2.x-এ পদ্ধতি: list ও detail **একটাই destination**, ভেতরে pane-এর নিজস্ব navigator:
+
+```kotlin
+// libs: androidx.compose.material3.adaptive:adaptive-layout / adaptive-navigation — API version যাচাই করো
+composable<NotesList> {
+    val navigator = rememberListDetailPaneScaffoldNavigator<Long>()    // ① pane-এর back stack, content = noteId
+    val scope = rememberCoroutineScope()
+
+    BackHandler(enabled = navigator.canNavigateBack()) {               // ② phone-এ Detail থেকে Back = List
+        scope.launch { navigator.navigateBack() }
+    }
+
+    ListDetailPaneScaffold(
+        directive = navigator.scaffoldDirective,
+        value = navigator.scaffoldValue,
+        listPane = {
+            AnimatedPane {
+                NotesRoute(onNoteClick = { id ->
+                    scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, id) }
+                })
+            }
+        },
+        detailPane = {
+            AnimatedPane {
+                val id = navigator.currentDestination?.contentKey
+                if (id != null) NoteDetailPane(noteId = id) else SelectANotePlaceholder()
+            }
+        },
+    )
+}
+```
+
+- ① Pane navigator জানে এখন কতগুলো pane জায়গা পায়: phone-এ একটা (Detail খুললে List লুকায়), tablet-এ দুটো।
+- ② Phone-এ Detail থেকে Back চাপলে NavHost-এর আগে pane navigator পায়। নতুন version-এ `NavigableListDetailPaneScaffold` এটা নিজেই করে।
+- **Trade-off:** Detail এখন আলাদা destination না, তাই `NoteDetail`-এর deep link এখানে সরাসরি পৌঁছায় না — deep link-এ `NotesList`-এ এসে `navigator.navigateTo(Detail, id)` করো, বা deep link-এর জন্য আলাদা full-screen `NoteDetail` রেখে দাও।
+- Rotate বা fold খুললে: pane state save থাকে, phone-এর Detail tablet-এ list+detail হয়ে যায় — নিজে কিছু করতে হয় না।
+
+---
+
+## 1️⃣5️⃣ Deep link ও app-এর বাইরে যাওয়া-আসা
 
 ### Manifest
 
@@ -1209,6 +1497,75 @@ override fun onNewIntent(intent: Intent) {
 }
 ```
 
+### Deep link হাতে পরীক্ষা — `adb`
+
+```bash
+# link দিয়ে app খোলো (app বন্ধ বা খোলা — দুই অবস্থাতেই চালিয়ে দেখো)
+adb shell am start -W -a android.intent.action.VIEW \
+  -d "https://studynotes.example.com/note/42" com.example.studynotes
+
+# ভুল input
+adb shell am start -W -a android.intent.action.VIEW \
+  -d "https://studynotes.example.com/note/abc" com.example.studynotes
+
+# App Link verify হয়েছে কিনা (Android 12+)
+adb shell pm get-app-links com.example.studynotes
+adb shell pm verify-app-links --re-verify com.example.studynotes
+```
+
+`get-app-links`-এ domain `verified` না দেখালে link browser-এ বা chooser-এ যায় — `assetlinks.json`-এর SHA-256 (release **আর** Play App Signing দুটোরই) আর `https://<domain>/.well-known/assetlinks.json` path দেখো।
+
+Compose test-এ deep link চালানো:
+
+```kotlin
+rule.runOnUiThread {
+    navController.navigate("https://studynotes.example.com/note/42".toUri())   // Uri overload
+}
+assertTrue(navController.currentDestination?.hasRoute<NoteDetail>() == true)
+```
+
+### App-এর বাইরে যাওয়া — অন্য Activity, অন্য app
+
+NavHost শুধু নিজের destination চেনে। Share sheet, camera, browser, system settings — এগুলো **Intent**। নিয়ম একই: screen lambda দেয়, Intent বানায় ওপরের স্তর।
+
+```kotlin
+composable<NoteDetail> {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+
+    NoteDetailRoute(
+        onShare = { note ->                                              // অন্য app — share sheet
+            val send = Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "${note.title}\n\n${note.body}")
+            context.startActivity(Intent.createChooser(send, null))
+        },
+        onOpenSource = { url -> uriHandler.openUri(url) },               // browser
+        onOpenAppSettings = {                                            // system screen
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()),
+            )
+        },
+    )
+}
+```
+
+**ফলাফল নিয়ে ফেরা** (ছবি বাছো, ফাইল খোলো) — Activity Result API, navigation না:
+
+```kotlin
+@Composable
+fun AttachImageButton(onPicked: (Uri) -> Unit) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let(onPicked)                                       // বাতিল করলে null
+    }
+    Button(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+        Text("ছবি যোগ করো")
+    }
+}
+```
+
+নিজের app-এর **অন্য Activity** (পুরনো XML screen, আলাদা process-এর কিছু) graph-এ রাখতে চাইলে `activity<Route> { activityClass = LegacyExportActivity::class }` destination আছে — কিন্তু নতুন code-এ সাধারণত Intent-ই সরল। (API version যাচাই করো।)
+
 ### Conditional navigation — login লাগবে এমন deep link
 
 ```kotlin
@@ -1238,7 +1595,7 @@ Logged-out অবস্থায় deep link এলে: link-টা (`intent.da
 
 ---
 
-## 1️⃣5️⃣ Navigation test
+## 1️⃣6️⃣ Navigation test
 
 ```kotlin
 // androidTest
@@ -1297,9 +1654,82 @@ class NavigationTest {
 
 `NoteFilterNavType`-এর জন্য JVM unit test-ও লেখা যায় — `serializeAsValue` → `parseValue` করে আগের object ফেরত আসে কিনা।
 
+### Robolectric — একই test emulator ছাড়া, `src/test`-এ
+
+Instrumented test ধীর। একই Compose navigation test Robolectric-এ JVM-এ চলে:
+
+```kotlin
+// build.gradle.kts
+android { testOptions { unitTests.isIncludeAndroidResources = true } }
+dependencies {
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.navigation.testing)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+```
+
+```kotlin
+// src/test/.../NoteFilterNavTypeTest.kt
+@RunWith(AndroidJUnit4::class)            // Robolectric runner — Uri, Bundle আসল মতো চলে
+class NoteFilterNavTypeTest {
+    @Test fun roundTrip_withSpecialCharacters() {
+        val original = NoteFilter(subject = "Room/DAO", tags = listOf("a & b", "১০০%"), onlyPinned = true)
+        val encoded = NoteFilterNavType.serializeAsValue(original)
+        assertFalse(encoded.contains('/'))                         // route ভাঙবে না
+        assertEquals(original, NoteFilterNavType.parseValue(encoded))
+    }
+
+    @Test fun bundle_roundTrip() {
+        val bundle = Bundle()
+        val original = NoteFilter(subject = "Kotlin")
+        NoteFilterNavType.put(bundle, "filter", original)
+        assertEquals(original, NoteFilterNavType.get(bundle, "filter"))
+    }
+}
+```
+
+`Uri.encode` Android API — plain JUnit-এ "Method ... not mocked" দেয়; তাই Robolectric। উপরের `NavigationTest`-ও `src/test`-এ সরিয়ে `@RunWith(AndroidJUnit4::class)` দিলে চলে — CI-তে emulator ছাড়া।
+
+### Process death test
+
+Rotate-এ যা টেকে, process death-এ তা নাও টিকতে পারে (memory-তে রাখা জিনিস হারায়, শুধু saved state থাকে)।
+
+**হাতে:**
+
+```bash
+# ১. app খোলো, NotesList → SubjectNotes("Kotlin") → NoteDetail(7) যাও
+# ২. Home চাপো (app background-এ)
+adb shell am kill com.example.studynotes        # system যেভাবে মারে সেভাবে
+# ৩. Recents থেকে app খোলো — NoteDetail(7)-এই থাকা উচিত, Back-এ SubjectNotes
+```
+
+বা Developer options → **Don't keep activities** চালু করে প্রতিবার background-এ পাঠাও।
+
+**Test-এ** — `StateRestorationTester` saved state save করে নতুন composition-এ restore করে:
+
+```kotlin
+@Test fun backStack_survivesRecreation() {
+    val tester = StateRestorationTester(rule)
+    lateinit var nav: NavHostController
+    tester.setContent {
+        nav = rememberNavController()                  // rememberSaveable দিয়ে stack save করে
+        StudyApp(isLoggedIn = true, appState = StudyAppState(nav))
+    }
+    rule.runOnUiThread { nav.navigate(NoteDetail(7)) }
+
+    tester.emulateSavedInstanceStateRestore()         // save → নতুন composition → restore
+
+    assertTrue(nav.currentDestination?.hasRoute<NoteDetail>() == true)
+    assertEquals(7L, nav.currentBackStackEntry!!.toRoute<NoteDetail>().noteId)
+}
+```
+
+ViewModel-এর অংশ (wizard-এর draft) আলাদা পরীক্ষা করো: `SavedStateHandle(mapOf("body" to "draft"))` দিয়ে ViewModel বানিয়ে দেখো draft ফেরত আসে কিনা।
+
 ---
 
-## 1️⃣6️⃣ Navigation 3 — back stack তোমার হাতে
+## 1️⃣7️⃣ Navigation 3 — back stack তোমার হাতে
 
 Navigation 3 আলাদা library। মূল ধারণা: **navigation state = তোমার নিজের list**। ঠিক অংশ ১-এর হাতে লেখা মডেল, কিন্তু save/restore, ViewModel scope, saveable state, animation সব সহ।
 
@@ -1350,7 +1780,88 @@ val backStack = stacks.getValue(currentTab)
 NavDisplay(backStack = backStack, onBack = { backStack.removeLastOrNull() }, entryProvider = /* ... */)
 ```
 
-এতে প্রতি tab-এর ভেতরেও Detail রাখা যায় (৮ নম্বর অংশের সীমাবদ্ধতা নেই)। List-detail-এর মতো multi-pane layout-এর জন্য **Scene strategy** আছে।
+এতে প্রতি tab-এর ভেতরেও Detail রাখা যায় (অংশ ১৩-এর সীমাবদ্ধতা নেই)। List-detail-এর মতো multi-pane layout-এর জন্য **Scene strategy** আছে — নিচে।
+
+### Nav3-এ list-detail — scene strategy
+
+Navigation 2.x-এ list-detail মানে এক destination-এর ভেতরে দুই pane (অংশ ১৪)। Nav3-এ entry-গুলো আলাদাই থাকে; **scene strategy** দেখে কোন entry পাশাপাশি বসবে:
+
+```kotlin
+// libs: androidx.compose.material3.adaptive:adaptive-navigation3 — নাম ও API যাচাই করো
+val listDetail = rememberListDetailSceneStrategy<NavKey>()
+
+NavDisplay(
+    backStack = backStack,
+    onBack = { backStack.removeLastOrNull() },
+    sceneStrategy = listDetail,
+    entryProvider = entryProvider {
+        entry<NotesListKey>(
+            metadata = ListDetailSceneStrategy.listPane(
+                detailPlaceholder = { SelectANotePlaceholder() },
+            ),
+        ) {
+            NotesRoute(onNoteClick = { id ->
+                backStack.removeAll { it is NoteDetailKey }            // detail pane-এ একটাই নোট
+                backStack.add(NoteDetailKey(id))
+            })
+        }
+        entry<NoteDetailKey>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
+            NoteDetailScreen(noteId = key.noteId, onBack = { backStack.removeLastOrNull() })
+        }
+    },
+)
+```
+
+Back stack `[NotesListKey, NoteDetailKey(7)]` — phone-এ শুধু Detail দেখায়, tablet-এ দুটো পাশাপাশি। Back stack একই, শুধু দেখানো আলাদা। এটাই Nav3-এর বড় সুবিধা।
+
+### Nav3-এ result ফেরত
+
+Built-in `savedStateHandle` result নেই। সবচেয়ে সরল: দুই entry একই state holder শেয়ার করে — যেমন wizard-এর ViewModel, বা NavDisplay-এর ওপরে রাখা ছোট holder:
+
+```kotlin
+class ResultStore {
+    private val results = mutableStateMapOf<String, Any>()
+    fun <T : Any> set(key: String, value: T) { results[key] = value }
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> consume(key: String): T? = results.remove(key) as T?
+}
+
+val resultStore = remember { ResultStore() }      // ⚠️ remember — process death-এ হারায়; দরকার হলে Saver লেখো
+
+entry<PickSubjectKey> {
+    PickSubjectScreen(onPicked = { subject ->
+        resultStore.set("subject", subject)
+        backStack.removeLastOrNull()
+    })
+}
+entry<NoteEditorKey> {
+    val picked = remember { resultStore.consume<String>("subject") }   // একবার পড়ে মুছে
+    NoteEditorScreen(initialSubject = picked)
+}
+```
+
+### Nav3-এ deep link
+
+Nav3 URL চেনে না — Intent-এর URL নিজে parse করে **পুরো back stack** বানাও (synthetic back stack নিজের হাতে):
+
+```kotlin
+fun deepLinkToBackStack(uri: Uri?): List<NavKey> {
+    val segments = uri?.takeIf { it.host == "studynotes.example.com" }?.pathSegments.orEmpty()
+    return when (segments.firstOrNull()) {
+        "note" -> {
+            val id = segments.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0 }   // অবিশ্বস্ত input
+            if (id != null) listOf(NotesListKey, NoteDetailKey(id)) else listOf(NotesListKey)
+        }
+        else -> listOf(NotesListKey)
+    }
+}
+
+// MainActivity.onCreate → setContent
+val initial = remember { deepLinkToBackStack(intent?.data) }
+val backStack = rememberNavBackStack(*initial.toTypedArray())     // Back চাপলে NotesList-এ ফেরে
+```
+
+App খোলা অবস্থায় নতুন link (`onNewIntent`) এলে: একই function দিয়ে key বানাও, `backStack.clear(); backStack.addAll(...)`।
 
 | | Navigation 2.x | Navigation 3 |
 |---|---|---|
@@ -1359,11 +1870,115 @@ NavDisplay(backStack = backStack, onBack = { backStack.removeLastOrNull() }, ent
 | Custom object | Custom `NavType` + `typeMap` | Key-তে সরাসরি (`@Serializable`) |
 | Nested | Nested graph | একাধিক back stack / list-এর ওপর নিজের যুক্তি |
 | Graph-scoped ViewModel | `getBackStackEntry<Graph>()` | নিজের decorator বা shared parent key — কম সরল |
-| Deep link | Built-in | নিজে URL parse করে back stack বানাও |
-| Multi-pane | সীমিত | Scene strategy |
+| Deep link | Built-in | নিজে URL parse করে back stack বানাও (উপরে) |
+| Multi-pane | এক destination-এ `ListDetailPaneScaffold` | Scene strategy — entry আলাদা থাকে |
 | পরিপক্বতা | দীর্ঘদিনের stable | নতুন — release page যাচাই করো |
 
 এই বইয়ের বাকি অংশে Navigation 2.x। নতুন project-এ দুটোই যৌক্তিক — দল যেটা বেশি চেনে আর যেটার feature (deep link বনাম multi-pane) বেশি লাগে।
+
+---
+
+## 1️⃣8️⃣ Fragment-ভিত্তিক Navigation — পুরনো project-এর জন্য
+
+অনেক চালু app এখনো XML + Fragment-এ। একই Navigation library, শুধু destination Fragment আর graph সাধারণত XML-এ। (Fragment নিজে — অধ্যায় 14.1।)
+
+### ধাপ ১: XML graph
+
+```xml
+<!-- res/navigation/nav_graph.xml -->
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nav_graph"
+    app:startDestination="@id/notesListFragment">
+
+    <fragment
+        android:id="@+id/notesListFragment"
+        android:name="com.example.studynotes.notes.NotesListFragment"
+        android:label="নোট">
+        <action
+            android:id="@+id/toDetail"
+            app:destination="@id/noteDetailFragment"
+            app:enterAnim="@anim/slide_in_right"
+            app:popExitAnim="@anim/slide_out_right" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/noteDetailFragment"
+        android:name="com.example.studynotes.notes.NoteDetailFragment">
+        <argument android:name="noteId" app:argType="long" />
+        <deepLink app:uri="https://studynotes.example.com/note/{noteId}" />
+    </fragment>
+
+    <dialog
+        android:id="@+id/confirmDeleteDialog"
+        android:name="com.example.studynotes.notes.ConfirmDeleteDialogFragment" />
+</navigation>
+```
+
+### ধাপ ২: Activity-তে `NavHostFragment`
+
+```xml
+<!-- res/layout/activity_main.xml -->
+<androidx.fragment.app.FragmentContainerView
+    android:id="@+id/nav_host"
+    android:name="androidx.navigation.fragment.NavHostFragment"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    app:defaultNavHost="true"
+    app:navGraph="@navigation/nav_graph" />
+```
+
+`defaultNavHost="true"` — system Back এই host পায়।
+
+### ধাপ ৩: Safe Args দিয়ে type-safe argument
+
+```kotlin
+// settings/project build.gradle.kts
+plugins { id("androidx.navigation.safeargs.kotlin") version "<nav-version>" apply false }
+// app/build.gradle.kts
+plugins { id("androidx.navigation.safeargs.kotlin") }
+```
+
+```kotlin
+// NotesListFragment — action থেকে generate হওয়া Directions class
+adapter = NoteAdapter(onClick = { note ->
+    findNavController().navigate(NotesListFragmentDirections.toDetail(noteId = note.id))
+})
+
+// NoteDetailFragment — argument থেকে generate হওয়া Args class
+class NoteDetailFragment : Fragment(R.layout.fragment_note_detail) {
+    private val args: NoteDetailFragmentArgs by navArgs()
+    // args.noteId : Long
+}
+
+// ViewModel-এ — SavedStateHandle থেকেই
+class NoteDetailViewModel(savedStateHandle: SavedStateHandle) : ViewModel() {
+    private val noteId = NoteDetailFragmentArgs.fromSavedStateHandle(savedStateHandle).noteId
+}
+```
+
+> Navigation 2.8+-এ Fragment-এও Kotlin DSL-এর type-safe route চলে (`fragment<NoteDetailFragment, NoteDetail>()`) — নতুন Fragment code-এ XML + Safe Args-এর বদলে এটা বিবেচনা করো।
+
+### ধাপ ৪: Bottom navigation ও toolbar
+
+```kotlin
+val navController = (supportFragmentManager.findFragmentById(R.id.nav_host) as NavHostFragment).navController
+binding.bottomNav.setupWithNavController(navController)     // tab-এর multiple back stack নিজেই (2.4+)
+val appBarConfig = AppBarConfiguration(setOf(R.id.notesListFragment, R.id.searchFragment, R.id.settingsFragment))
+binding.toolbar.setupWithNavController(navController, appBarConfig)   // top-level-এ Up বাটন নেই
+```
+
+Bottom menu item-এর `id` আর graph-এর destination `id` এক হতে হবে — এভাবেই library মেলায়।
+
+### Compose-এ ধাপে ধাপে migration
+
+| ধাপ | কী করো |
+|---|---|
+| ১ | Fragment রাখো, ভেতরের UI `ComposeView`-এ Compose (14.1) |
+| ২ | নতুন screen Compose-এ লেখো, Fragment-এর ভেতরে host করো — graph XML-এই থাকে |
+| ৩ | সব screen Compose হয়ে গেলে graph `NavHost` + type-safe route-এ সরাও, Fragment মুছো |
+
+একই app-এ দুটো NavController (Fragment-এর আর Compose-এর) একসাথে চালানো এড়াও — একটা স্তর থেকেই navigate করো।
 
 ---
 
@@ -1383,7 +1998,13 @@ NavDisplay(backStack = backStack, onBack = { backStack.removeLastOrNull() }, ent
 | Feature ভাগ করা | `NavGraphBuilder.featureGraph()` extension |
 | প্রতি tab-এর আলাদা stack | `saveState` + `restoreState` + `launchSingleTop` |
 | প্রতি tab-এ আলাদা NavHost | এড়াও (স্বাধীন ছোট flow ছাড়া) |
-| আলাদা app/system screen (camera, share) | Intent / Activity Result API (অধ্যায় ১৪) |
+| আলাদা app/system screen (camera, share) | Intent / Activity Result API (অংশ ১৫) |
+| Tablet/foldable-এ bar বনাম rail বনাম drawer | `NavigationSuiteScaffold` |
+| Tablet-এ list ও detail পাশাপাশি | `ListDetailPaneScaffold` (2.x) / scene strategy (Nav3) |
+| একাধিক screen থেকে খোলা sheet | `bottomSheet<Route>`; একটা screen-এর নিজস্ব হলে local `ModalBottomSheet` |
+| List থেকে detail-এ উপাদান "উড়ে যাওয়া" | `SharedTransitionLayout` + `sharedBounds` |
+| বড় app, অনেক feature module | Feature `api` (route) / `impl` (graph) ভাগ |
+| পুরনো XML/Fragment app | `NavHostFragment` + Safe Args, ধাপে ধাপে Compose-এ |
 
 ---
 
@@ -1418,6 +2039,11 @@ NavDisplay(backStack = backStack, onBack = { backStack.removeLastOrNull() }, ent
 | ViewModel-এ `NavController` | Leak, test কঠিন | State/event দিয়ে UI-কে জানাও |
 | Result পড়ে মুছে না ফেলা | Rotate-এ আবার snackbar | `savedStateHandle.remove(key)` |
 | Deep link-এর input বিশ্বাস | Crash বা অন্যের data | Validate + server-side authorization |
+| দ্রুত double tap-এ দুবার navigate | একই screen দুবার stack-এ | `dropUnlessResumed { }` |
+| Logout-এ শুধু `popUpTo`, `clearBackStack` নেই | নতুন user আগের user-এর tab state দেখে | প্রতি tab graph-এ `clearBackStack` |
+| `assetlinks.json`-এ শুধু debug/upload key-এর SHA | Play থেকে install-এ link browser-এ খোলে | Play App Signing key-এর SHA-ও দাও; `pm get-app-links` দিয়ে দেখো |
+| Feature `impl` module অন্য feature-এর `impl`-এ নির্ভর | Build ধীর, dependency cycle | Route `api` module-এ, যোগাযোগ lambda দিয়ে |
+| Shared element-এর key-তে ID নেই | সব item একসাথে animate | `"title-${note.id}"` |
 
 ---
 
@@ -1430,7 +2056,10 @@ NavDisplay(backStack = backStack, onBack = { backStack.removeLastOrNull() }, ent
 5. **মাঝারি — navigation state:** `StudyAppState`-এ `currentTitle` যোগ করো যা route দেখে top bar-এর শিরোনাম দেয় (SubjectNotes-এ বিষয়ের নাম)। Destination বদলে log-এ লেখো `currentBackStackEntryFlow` দিয়ে।
 6. **কঠিন — conditional:** Logged out অবস্থায় `https://studynotes.example.com/note/3` এলে login দেখাও; login-এর পর সরাসরি NoteDetail(3), আর Back চাপলে NotesList (login না)।
 7. **কঠিন — custom result:** Editor থেকে "বিষয় বাছো" screen-এ যাও, `PickedSubject` (Parcelable) result নিয়ে ফেরো; rotate করলে result দুবার প্রয়োগ হচ্ছে না — test দিয়ে প্রমাণ করো।
-8. **কঠিন — Navigation 3:** অংশ ১৬-এর per-tab back stack দিয়ে একই app বানাও, যেখানে Detail প্রতিটা tab-এর ভেতরে খোলে আর bottom bar দেখা যায়।
+8. **কঠিন — Navigation 3:** অংশ ১৭-এর per-tab back stack দিয়ে একই app বানাও, যেখানে Detail প্রতিটা tab-এর ভেতরে খোলে আর bottom bar দেখা যায়।
+9. **মাঝারি — adaptive:** অংশ ১৩-এর shell-কে `NavigationSuiteScaffold`-এ বদলাও, NotesList-কে list-detail বানাও। Emulator-এ phone, foldable আর tablet profile-এ চালিয়ে দেখো; fold খোলা/বন্ধ করলে খোলা নোট হারায় না।
+10. **মাঝারি — test:** অংশ ১৬-এর `NavigationTest` Robolectric-এ সরাও; `StateRestorationTester` দিয়ে প্রমাণ করো যে `FilteredNotes(filter)` (custom object) recreation-এর পরেও একই filter পায়।
+11. **কঠিন — shared element + double tap:** NotesList → NoteDetail-এ শিরোনাম shared element-এ animate করাও। দ্রুত দুবার tap করলে যেন দুটো Detail stack-এ না ওঠে — test লিখে প্রমাণ করো।
 
 ```quiz
 Route-এ `NoteFilter` (data class) পাঠাতে কী লাগে?
@@ -1476,7 +2105,14 @@ Login সফল হওয়ার পর Back চাপলে যেন login s
 - [ ] `popUpTo`/`inclusive`/`launchSingleTop`/`saveState`/`restoreState`-এর ফল আগেই বলতে পারো
 - [ ] Bottom navigation-এ প্রতি tab-এর stack রাখতে পারো
 - [ ] Result (custom object সহ) ফেরত, dialog destination, transition, deep link, conditional navigation করতে পারো
-- [ ] Navigation test লিখতে পারো; Navigation 3-এর মডেল ব্যাখ্যা করতে পারো
+- [ ] Double tap থেকে navigation রক্ষা, logout-এ `clearBackStack` করতে পারো
+- [ ] Bottom sheet destination ও shared element transition দিতে পারো
+- [ ] Feature `api`/`impl` module-এ navigation ভাগ করতে পারো
+- [ ] `NavigationSuiteScaffold` আর list-detail দিয়ে adaptive navigation বানাতে পারো
+- [ ] Share, browser, settings, photo picker-এর মতো app-এর বাইরের কাজ Intent/Activity Result দিয়ে করতে পারো
+- [ ] `adb` দিয়ে deep link ও process death হাতে পরীক্ষা, Robolectric ও `StateRestorationTester` দিয়ে test লিখতে পারো
+- [ ] Navigation 3-এর মডেল, scene strategy, result ও deep link ব্যাখ্যা করতে পারো
+- [ ] পুরনো Fragment app-এ `NavHostFragment` + Safe Args চিনতে ও Compose-এ সরানোর পথ বলতে পারো
 
 ---
 
@@ -1494,4 +2130,9 @@ Login সফল হওয়ার পর Back চাপলে যেন login s
 - [Test navigation](https://developer.android.com/guide/navigation/testing)
 - [Predictive back](https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture)
 - [Navigation 3](https://developer.android.com/guide/navigation/navigation-3) · [Navigation releases](https://developer.android.com/jetpack/androidx/releases/navigation)
-- [Now in Android (AppState pattern)](https://github.com/android/nowinandroid)
+- [Now in Android (AppState pattern, multi-module)](https://github.com/android/nowinandroid)
+- [Navigation in multi-module projects](https://developer.android.com/guide/navigation/integrations/multi-module)
+- [Shared elements with Navigation Compose](https://developer.android.com/develop/ui/compose/animation/shared-elements/navigation)
+- [Build adaptive navigation (NavigationSuiteScaffold)](https://developer.android.com/develop/ui/compose/layouts/adaptive/build-adaptive-navigation) · [List-detail layout](https://developer.android.com/develop/ui/compose/layouts/adaptive/list-detail)
+- [Fragment navigation & Safe Args](https://developer.android.com/guide/navigation/use-graph/safe-args)
+- [Activity Result API](https://developer.android.com/training/basics/intents/result)
