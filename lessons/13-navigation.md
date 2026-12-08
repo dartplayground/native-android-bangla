@@ -1,17 +1,24 @@
-# অধ্যায় 13: Navigation — back stack, navigation state, nested graph ও object পাঠানো
+# অধ্যায় 13: Compose Navigation — প্রথম screen থেকে nested graph ও Navigation 3
 
 > এক screen থেকে আরেক screen-এ যাওয়া শুনতে সহজ। কিন্তু Back চাপলে কোথায় ফিরবে, rotate বা process death-এর পরে কী থাকবে, tab বদলে ফিরলে আগের জায়গা থাকবে কিনা, notification থেকে খুললে Back কোথায় নেবে — এসব নিজে লিখলে bug-এ ভরে যায়। এই অধ্যায়ে Navigation Compose দিয়ে এগুলো ধাপে ধাপে, একদম প্রথম screen থেকে পূর্ণ app পর্যন্ত।
 
+---
+
 ## 🎯 শেখার লক্ষ্য
 
-- Back stack, destination, `NavController`, `NavHost`, `NavBackStackEntry` আর single-Activity model বুঝতে
-- Navigation library ছাড়া হাতে navigation লিখে তার সীমাবদ্ধতা দেখতে
-- **Type-safe route** দিয়ে argument পাঠাতে — primitive, optional, enum, list, আর **custom object** (custom `NavType`)
-- **Navigation state** পড়তে ও ব্যবহার করতে — বর্তমান destination, hierarchy, `previousBackStackEntry`, destination change শোনা, আর `AppState` holder pattern
-- **Nested navigation**: nested graph, graph-scoped shared ViewModel, feature-ভিত্তিক graph ভাগ, প্রতি tab-এর নিজস্ব back stack, nested `NavHost` কখন
-- `popUpTo`, `inclusive`, `launchSingleTop`, `saveState`, `restoreState` না দেখেই বলতে পারা
-- Result ফেরত, dialog destination, transition animation, deep link, notification, conditional (login) navigation, Back/Up/predictive back
-- Navigation test লেখা; Navigation 3-এ একই কাজ কীভাবে হয় জানা
+অধ্যায়টা সহজ থেকে কঠিনের দিকে সাজানো — ক্রম মেনে পড়ো:
+
+| ধাপ | অংশ | কী শিখবে |
+|---|---|---|
+| ভিত্তি | 💡, ১–৩ | Back stack, destination, `NavController`, `NavHost`, `NavBackStackEntry`, single-Activity; হাতে navigation লিখে library-র দরকার বোঝা; setup ও প্রথম NavHost |
+| Data পাঠানো | ৪–৫ | **Type-safe route** — primitive, optional, enum, list, আর **custom object** (custom `NavType`, `typeMap`) |
+| Back stack নিয়ন্ত্রণ | ৬–৭ | `popUpTo`, `inclusive`, `launchSingleTop`, `saveState`, `restoreState`; Back, Up, predictive back |
+| Screen-এর মধ্যে যোগাযোগ | ৮–১০ | Result ফেরত, ViewModel থেকে navigation, dialog destination, transition |
+| বড় app-এর গঠন | ১১–১৩ | **Nested graph**, graph-scoped ViewModel, feature ভাগ; **navigation state** পড়া ও `AppState` holder; bottom nav-এ প্রতি tab-এর নিজস্ব back stack |
+| বাইরে থেকে প্রবেশ | ১৪ | Deep link, notification, conditional (login) navigation |
+| যাচাই ও ভবিষ্যৎ | ১৫–১৬ | Navigation test; Navigation 3 |
+
+---
 
 ## 📋 পূর্বশর্ত
 
@@ -60,7 +67,7 @@ Entry pop হলে তার ViewModel `onCleared()` হয়, saved state ম
 
 ---
 
-## 0️⃣ Library ছাড়া — হাতে navigation
+## 1️⃣ Library ছাড়া — হাতে navigation, আর কেন library
 
 Library কী সমস্যা সমাধান করে বুঝতে আগে নিজে লিখি:
 
@@ -95,9 +102,15 @@ fun ManualNavApp() {
 
 Navigation library এই সব দেয়। (মজার কথা: Navigation 3 ঠিক এই "back stack = তোমার list" ধারণাকেই official বানিয়েছে, বাকি সমস্যাগুলো সমাধান করে — শেষ অংশে।)
 
+### কেন Navigation library
+
+- Back stack, state save/restore, process death, deep link, animation — নিজে লিখলে ভুল হয়
+- প্রতি destination ও প্রতি graph-এর ViewModel scope বিনা খরচে
+- Up/Back আচরণ Android নিয়ম মেনে; tab-এর multiple back stack এক লাইনের option-এ
+
 ---
 
-## 1️⃣ Setup
+## 2️⃣ Setup
 
 ```toml
 # gradle/libs.versions.toml — version release page দেখে বসাও
@@ -129,7 +142,7 @@ dependencies {
 
 ---
 
-## 2️⃣ প্রথম NavHost — দুই screen
+## 3️⃣ প্রথম NavHost — দুই screen
 
 ### ধাপ ১: route
 
@@ -172,7 +185,7 @@ fun SimpleNavHost() {
 
 ---
 
-## 3️⃣ Argument — primitive, optional, enum, list
+## 4️⃣ Argument — primitive, optional, enum, list
 
 Type-safe route-এ নিচের type গুলো **কোনো বাড়তি code ছাড়াই** চলে:
 
@@ -238,7 +251,7 @@ composable<NoteDetail> {
 
 ---
 
-## 4️⃣ Custom object পাঠানো
+## 5️⃣ Custom object পাঠানো
 
 ### কখন custom object যুক্তিসঙ্গত
 
@@ -402,129 +415,6 @@ composable<NotesSearch>(
 
 ---
 
-## 5️⃣ Navigation state পড়া ও ব্যবহার
-
-"Navigation state" মানে: এখন কোন destination, back stack-এ কী কী, আগেরটা কে। UI-র অনেক কিছু এর ওপর নির্ভর করে — bottom bar দেখাব কিনা, কোন tab selected, top bar-এ Up বাটন থাকবে কিনা।
-
-### বর্তমান entry — Compose state হিসেবে
-
-```kotlin
-val navController = rememberNavController()
-val currentEntry by navController.currentBackStackEntryAsState()    // State<NavBackStackEntry?> — বদলালে recompose
-val currentDestination: NavDestination? = currentEntry?.destination
-```
-
-### Destination চেনা — `hasRoute`
-
-```kotlin
-val onNotesList = currentDestination?.hasRoute<NotesList>() == true          // reified রূপ
-val onDetail = currentDestination?.hasRoute(NoteDetail::class) == true       // KClass রূপ
-```
-
-### Hierarchy — nested graph-এর মধ্যে আছি কিনা
-
-`destination.hierarchy` = destination নিজে, তার parent graph, তার parent... root পর্যন্ত:
-
-```mermaid
-flowchart BT
-  D["SubjectNotes (destination)"] --> G1["NotesGraph"] --> G2["MainGraph"] --> R["root graph"]
-```
-
-```kotlin
-val inNotesTab = currentDestination?.hierarchy?.any { it.hasRoute<NotesGraph>() } == true
-```
-
-এজন্যই tab highlight-এ `hierarchy` ব্যবহার করি: `SubjectNotes`-এ থাকলেও "নোট" tab selected থাকবে।
-
-### বর্তমান route-এর argument পড়া (UI-র বাইরের অংশে)
-
-```kotlin
-val title = when {
-    currentDestination?.hasRoute<SubjectNotes>() == true -> currentEntry?.toRoute<SubjectNotes>()?.subject ?: ""
-    currentDestination?.hasRoute<NotesList>() == true -> "সব নোট"
-    else -> ""
-}
-```
-
-### আগের entry ও back stack-এর তথ্য
-
-```kotlin
-val canGoBack = navController.previousBackStackEntry != null      // Up বাটন দেখাব?
-val notesEntry = navController.getBackStackEntry<NotesList>()     // stack-এ না থাকলে exception — সাবধানে
-```
-
-### Destination বদল শোনা — analytics, logging
-
-```kotlin
-// composable-এ:
-LaunchedEffect(navController) {
-    navController.currentBackStackEntryFlow.collect { entry ->
-        analytics.logScreen(entry.destination.route ?: "unknown")
-    }
-}
-
-// বা listener (Activity-তে, composable-এর বাইরে):
-navController.addOnDestinationChangedListener { _, destination, _ ->
-    Log.d("Nav", "now at ${destination.route}")
-}
-```
-
-### Navigation state holder — `StudyAppState`
-
-Navigation-সম্পর্কিত সিদ্ধান্ত (কোন tab, bar দেখাব কিনা, tab-এ কীভাবে navigate) এক জায়গায় রাখলে `StudyApp` composable পরিষ্কার থাকে আর test করা যায়। এটা Google-এর Now in Android sample-এর pattern:
-
-```kotlin
-// ফাইল: ui/StudyAppState.kt
-enum class TopLevelDestination(
-    val graph: Any,                   // tab-এর nested graph route
-    val label: String,
-    val icon: ImageVector,
-    val selectedIcon: ImageVector,
-) {
-    Notes(NotesGraph, "নোট", Icons.Outlined.Description, Icons.Filled.Description),
-    Search(SearchGraph, "খোঁজো", Icons.Outlined.Search, Icons.Filled.Search),
-    Settings(SettingsGraph, "সেটিংস", Icons.Outlined.Settings, Icons.Filled.Settings),
-}
-
-@Stable
-class StudyAppState(val navController: NavHostController) {
-
-    val currentDestination: NavDestination?
-        @Composable get() = navController.currentBackStackEntryAsState().value?.destination
-
-    /** এখন কোন tab-এর ভেতরে আছি; tab-এর বাইরের screen (Detail, Editor) হলে null */
-    val currentTopLevel: TopLevelDestination?
-        @Composable get() {
-            val dest = currentDestination ?: return null
-            return TopLevelDestination.entries.firstOrNull { tl ->
-                dest.hierarchy.any { it.hasRoute(tl.graph::class) }
-            }
-        }
-
-    val showBottomBar: Boolean
-        @Composable get() = currentTopLevel != null
-
-    fun navigateToTopLevel(tl: TopLevelDestination) {
-        navController.navigate(tl.graph) {
-            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
-
-    fun navigateUp() = navController.navigateUp()
-}
-
-@Composable
-fun rememberStudyAppState(navController: NavHostController = rememberNavController()): StudyAppState =
-    remember(navController) { StudyAppState(navController) }
-```
-
-- Getter-গুলো `@Composable` — ভেতরে `currentBackStackEntryAsState()` পড়ে, তাই destination বদলালে যে composable এগুলো পড়ে সে recompose হয়।
-- NavController নিজেই state save করে, তাই এই class `remember`-ই যথেষ্ট — `rememberSaveable` লাগে না।
-
----
-
 ## 6️⃣ Navigation option — `popUpTo`, `launchSingleTop`, `saveState`, `restoreState`
 
 `navigate(route) { ... }`-এর block-এ back stack কীভাবে বদলাবে বলা যায়।
@@ -560,7 +450,7 @@ navController.navigate(NoteDetail(nextId)) { popUpTo<NoteDetail> { inclusive = t
 // [NotesList, NoteDetail(7)] → [NotesList, NoteDetail(8)]
 ```
 
-**ঘ) Login-এর পর login মুছে দেওয়া**
+**ঘ) Login-এর পর login মুছে দেওয়া** (`AuthGraph`/`MainGraph` হলো nested graph — অংশ ১১-এ বিস্তারিত)
 
 ```kotlin
 navController.navigate(MainGraph) { popUpTo<AuthGraph> { inclusive = true } }
@@ -581,7 +471,7 @@ navController.navigate(AuthGraph) { popUpTo(navController.graph.id) { inclusive 
 // যা-ই থাকুক → [Login]
 ```
 
-**ছ) Tab বদল — প্রতি tab-এর stack রাখা** (৮ নম্বর অংশে বিস্তারিত)
+**ছ) Tab বদল — প্রতি tab-এর stack রাখা** (অংশ ১৩-এ বিস্তারিত)
 
 ```kotlin
 navController.navigate(SearchGraph) {
@@ -603,7 +493,148 @@ navController.navigate(SearchGraph) {
 
 ---
 
-## 7️⃣ Nested navigation
+## 7️⃣ Back, Up ও predictive back
+
+- **Back** (system gesture/বাটন): ওপরেরটা pop; root-এ থাকলে Activity শেষ। NavHost নিজে handle করে।
+- **Up** (top bar-এর ←): `navigateUp()` — app-এর hierarchy-তে এক ধাপ ওপরে।
+- নিজের আচরণ: `BackHandler(enabled = hasUnsavedChanges) { showDiscardDialog = true }` — enabled থাকলে NavHost-এর আগে এটা পায়।
+- Android 14+ **predictive back** — Back gesture টানার সময় আগের screen উঁকি দেয়। Manifest-এ `android:enableOnBackInvokedCallback="true"` (target 35+ এ ডিফল্ট চালু)। Navigation Compose-এর নতুন version এটা animation সহ সমর্থন করে। পুরনো `onBackPressed()` override deprecated — `BackHandler`/`OnBackPressedCallback` ব্যবহার করো।
+
+---
+
+## 8️⃣ Result ফেরত পাঠানো
+
+### ধাপ ১: পাঠানো ও শোনার helper
+
+```kotlin
+// ফাইল: navigation/NavResults.kt
+fun <T> NavController.sendResult(key: String, value: T) {
+    previousBackStackEntry?.savedStateHandle?.set(key, value)
+    popBackStack()
+}
+
+@Composable
+fun <T> NavBackStackEntry.ResultEffect(key: String, onResult: (T) -> Unit) {
+    val result by savedStateHandle.getStateFlow<T?>(key, null).collectAsStateWithLifecycle()
+    LaunchedEffect(result) {
+        result?.let {
+            onResult(it)
+            savedStateHandle.remove<T>(key)        // একবারই — rotate-এ আবার আসবে না
+        }
+    }
+}
+```
+
+### ধাপ ২: ব্যবহার
+
+```kotlin
+// editor → আগের screen
+NoteEditorRoute(onSaved = { id -> navController.sendResult("saved_note_id", id) })
+
+// আগের screen (যেমন NoteDetail বা NotesList)
+composable<NotesList> { entry ->
+    entry.ResultEffect<Long>("saved_note_id") { id -> snackbar.show("নোট সংরক্ষিত") }
+    NotesRoute(/* ... */)
+}
+```
+
+### Custom object result
+
+`SavedStateHandle`-এ শুধু Bundle-এ রাখা যায় এমন type যায় — primitive, String, **Parcelable**, তাদের list। তাই:
+
+```kotlin
+@Parcelize
+data class PickedSubject(val id: String, val name: String) : Parcelable
+
+// পাঠাও
+navController.sendResult("picked_subject", PickedSubject("k", "Kotlin"))
+
+// শোনো
+entry.ResultEffect<PickedSubject>("picked_subject") { vm.setSubject(it.name) }
+```
+
+শুধু `@Serializable` হলে JSON string বানিয়ে পাঠাও: `sendResult("x", Json.encodeToString(obj))`, পড়তে `Json.decodeFromString<T>(it)`।
+
+> অনেক সময় result লাগেই না: editor repository-তে save করে, list repository-র Flow থেকে নিজে আপডেট পায়। Result শুধু "সংরক্ষিত" জাতীয় UI বার্তা বা picker-এর জন্য।
+
+---
+
+## 9️⃣ ViewModel থেকে navigation trigger
+
+ViewModel `NavController` রাখবে না (Activity-র object — leak, test কঠিন)। দুটো পথ:
+
+**ক) State দিয়ে** — সবচেয়ে নিরাপদ:
+
+```kotlin
+data class EditorUiState(val title: String = "", val savedNoteId: Long? = null)
+
+@Composable
+fun NoteEditorRoute(onSaved: (Long) -> Unit, vm: NoteEditorViewModel = hiltViewModel()) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.savedNoteId) {
+        state.savedNoteId?.let { id ->
+            onSaved(id)
+            vm.onNavigated()                 // savedNoteId = null — দুবার navigate না
+        }
+    }
+    NoteEditorScreen(state, onTitle = vm::onTitle, onSave = vm::save)
+}
+```
+
+**খ) One-off event (Channel)** — অধ্যায় ১২-এর pattern:
+
+```kotlin
+// ViewModel
+private val _events = Channel<EditorEvent>(Channel.BUFFERED)
+val events = _events.receiveAsFlow()
+fun save() = viewModelScope.launch { val id = repo.save(...); _events.send(EditorEvent.Saved(id)) }
+
+// Route
+LaunchedEffect(Unit) {
+    vm.events.collect { if (it is EditorEvent.Saved) onSaved(it.id) }
+}
+```
+
+> Composable body-তে সরাসরি `navController.navigate(...)` লিখো না (event/effect-এর বাইরে) — প্রতি recomposition-এ navigate হয়ে loop।
+
+---
+
+## 🔟 Dialog destination ও transition animation
+
+### Dialog destination
+
+```kotlin
+dialog<ConfirmDelete> {
+    ConfirmDeleteDialog(onConfirm = { /* ... */ }, onDismiss = navController::popBackStack)
+}
+navController.navigate(ConfirmDelete(noteId))
+```
+
+Back stack-এ বসে, Back চাপলে বন্ধ, deep link-ও দেওয়া যায়। সরল নিশ্চিতকরণ dialog-এর জন্য screen-এর local state (`var show by remember`, 7.4) যথেষ্ট — dialog destination তখন, যখন একাধিক screen থেকে খোলে বা নিজের ViewModel লাগে।
+
+### Transition
+
+```kotlin
+NavHost(
+    navController, startDestination = MainGraph,
+    enterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(300)) },
+    exitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(300)) },
+    popEnterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(300)) },
+    popExitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(300)) },
+) { /* ... */ }
+
+// নির্দিষ্ট destination-এ আলাদা
+composable<NoteEditor>(
+    enterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Up) },
+    popExitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Down) },
+) { /* ... */ }
+```
+
+Tab বদলে slide না, শুধু fade ভালো দেখায় — lambda-র ভেতরে `initialState.destination` / `targetState.destination` দেখে আলাদা transition ফেরত দিতে পারো। List থেকে detail-এ ছবি "উড়ে যাওয়া" — `SharedTransitionLayout` (অধ্যায় ১১)।
+
+---
+
+## 1️⃣1️⃣ Nested navigation
 
 ### Nested graph কী
 
@@ -636,7 +667,7 @@ flowchart TD
 1. **Graph-এ navigate** করলে তার start destination খোলে — `navigate(AuthGraph)` মানে Login।
 2. **পুরো graph একবারে pop** — `popUpTo<AuthGraph> { inclusive = true }`।
 3. **Graph-scoped ViewModel** — graph-এর সব screen একটা ViewModel শেয়ার করে, graph থেকে বের হলে clear।
-4. **Tab-এর পরিচয়** — hierarchy দিয়ে বোঝা যায় কোন tab-এ আছি।
+4. **Tab-এর পরিচয়** — hierarchy দিয়ে বোঝা যায় কোন tab-এ আছি (অংশ ১২)।
 5. **Code ভাগ** — প্রতিটা feature নিজের file/module-এ graph দেয়।
 
 ### ধাপ ১: graph route
@@ -835,11 +866,10 @@ sequenceDiagram
 // ফাইল: navigation/StudyNavHost.kt
 @Composable
 fun StudyNavHost(
-    appState: StudyAppState,
+    navController: NavHostController,
     isLoggedIn: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val navController = appState.navController
 
     NavHost(
         navController = navController,
@@ -918,7 +948,130 @@ Nested NavHost যুক্তিসঙ্গত শুধু **সম্পূ�
 
 ---
 
-## 8️⃣ Bottom navigation — প্রতি tab-এর নিজস্ব back stack
+## 1️⃣2️⃣ Navigation state পড়া ও ব্যবহার
+
+"Navigation state" মানে: এখন কোন destination, back stack-এ কী কী, আগেরটা কে। UI-র অনেক কিছু এর ওপর নির্ভর করে — bottom bar দেখাব কিনা, কোন tab selected, top bar-এ Up বাটন থাকবে কিনা।
+
+### বর্তমান entry — Compose state হিসেবে
+
+```kotlin
+val navController = rememberNavController()
+val currentEntry by navController.currentBackStackEntryAsState()    // State<NavBackStackEntry?> — বদলালে recompose
+val currentDestination: NavDestination? = currentEntry?.destination
+```
+
+### Destination চেনা — `hasRoute`
+
+```kotlin
+val onNotesList = currentDestination?.hasRoute<NotesList>() == true          // reified রূপ
+val onDetail = currentDestination?.hasRoute(NoteDetail::class) == true       // KClass রূপ
+```
+
+### Hierarchy — nested graph-এর মধ্যে আছি কিনা
+
+`destination.hierarchy` = destination নিজে, তার parent graph, তার parent... root পর্যন্ত:
+
+```mermaid
+flowchart BT
+  D["SubjectNotes (destination)"] --> G1["NotesGraph"] --> G2["MainGraph"] --> R["root graph"]
+```
+
+```kotlin
+val inNotesTab = currentDestination?.hierarchy?.any { it.hasRoute<NotesGraph>() } == true
+```
+
+এজন্যই tab highlight-এ `hierarchy` ব্যবহার করি: `SubjectNotes`-এ থাকলেও "নোট" tab selected থাকবে।
+
+### বর্তমান route-এর argument পড়া (UI-র বাইরের অংশে)
+
+```kotlin
+val title = when {
+    currentDestination?.hasRoute<SubjectNotes>() == true -> currentEntry?.toRoute<SubjectNotes>()?.subject ?: ""
+    currentDestination?.hasRoute<NotesList>() == true -> "সব নোট"
+    else -> ""
+}
+```
+
+### আগের entry ও back stack-এর তথ্য
+
+```kotlin
+val canGoBack = navController.previousBackStackEntry != null      // Up বাটন দেখাব?
+val notesEntry = navController.getBackStackEntry<NotesList>()     // stack-এ না থাকলে exception — সাবধানে
+```
+
+### Destination বদল শোনা — analytics, logging
+
+```kotlin
+// composable-এ:
+LaunchedEffect(navController) {
+    navController.currentBackStackEntryFlow.collect { entry ->
+        analytics.logScreen(entry.destination.route ?: "unknown")
+    }
+}
+
+// বা listener (Activity-তে, composable-এর বাইরে):
+navController.addOnDestinationChangedListener { _, destination, _ ->
+    Log.d("Nav", "now at ${destination.route}")
+}
+```
+
+### Navigation state holder — `StudyAppState`
+
+Navigation-সম্পর্কিত সিদ্ধান্ত (কোন tab, bar দেখাব কিনা, tab-এ কীভাবে navigate) এক জায়গায় রাখলে `StudyApp` composable পরিষ্কার থাকে আর test করা যায়। এটা Google-এর Now in Android sample-এর pattern:
+
+```kotlin
+// ফাইল: ui/StudyAppState.kt
+enum class TopLevelDestination(
+    val graph: Any,                   // tab-এর nested graph route
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector,
+) {
+    Notes(NotesGraph, "নোট", Icons.Outlined.Description, Icons.Filled.Description),
+    Search(SearchGraph, "খোঁজো", Icons.Outlined.Search, Icons.Filled.Search),
+    Settings(SettingsGraph, "সেটিংস", Icons.Outlined.Settings, Icons.Filled.Settings),
+}
+
+@Stable
+class StudyAppState(val navController: NavHostController) {
+
+    val currentDestination: NavDestination?
+        @Composable get() = navController.currentBackStackEntryAsState().value?.destination
+
+    /** এখন কোন tab-এর ভেতরে আছি; tab-এর বাইরের screen (Detail, Editor) হলে null */
+    val currentTopLevel: TopLevelDestination?
+        @Composable get() {
+            val dest = currentDestination ?: return null
+            return TopLevelDestination.entries.firstOrNull { tl ->
+                dest.hierarchy.any { it.hasRoute(tl.graph::class) }
+            }
+        }
+
+    val showBottomBar: Boolean
+        @Composable get() = currentTopLevel != null
+
+    fun navigateToTopLevel(tl: TopLevelDestination) {
+        navController.navigate(tl.graph) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun navigateUp() = navController.navigateUp()
+}
+
+@Composable
+fun rememberStudyAppState(navController: NavHostController = rememberNavController()): StudyAppState =
+    remember(navController) { StudyAppState(navController) }
+```
+
+- Getter-গুলো `@Composable` — ভেতরে `currentBackStackEntryAsState()` পড়ে, তাই destination বদলালে যে composable এগুলো পড়ে সে recompose হয়।
+- NavController নিজেই state save করে, তাই এই class `remember`-ই যথেষ্ট — `rememberSaveable` লাগে না।
+
+---
+
+## 1️⃣3️⃣ Bottom navigation — প্রতি tab-এর নিজস্ব back stack
 
 ### ধাপ ১: app shell
 
@@ -945,7 +1098,7 @@ fun StudyApp(isLoggedIn: Boolean, appState: StudyAppState = rememberStudyAppStat
             }
         },
     ) { padding ->
-        StudyNavHost(appState, isLoggedIn, Modifier.padding(padding))
+        StudyNavHost(appState.navController, isLoggedIn, Modifier.padding(padding))
     }
 }
 ```
@@ -991,139 +1144,7 @@ fun navigateToTopLevel(tl: TopLevelDestination, currentTopLevel: TopLevelDestina
 
 ---
 
-## 9️⃣ Result ফেরত পাঠানো
-
-### ধাপ ১: পাঠানো ও শোনার helper
-
-```kotlin
-// ফাইল: navigation/NavResults.kt
-fun <T> NavController.sendResult(key: String, value: T) {
-    previousBackStackEntry?.savedStateHandle?.set(key, value)
-    popBackStack()
-}
-
-@Composable
-fun <T> NavBackStackEntry.ResultEffect(key: String, onResult: (T) -> Unit) {
-    val result by savedStateHandle.getStateFlow<T?>(key, null).collectAsStateWithLifecycle()
-    LaunchedEffect(result) {
-        result?.let {
-            onResult(it)
-            savedStateHandle.remove<T>(key)        // একবারই — rotate-এ আবার আসবে না
-        }
-    }
-}
-```
-
-### ধাপ ২: ব্যবহার
-
-```kotlin
-// editor → আগের screen
-NoteEditorRoute(onSaved = { id -> navController.sendResult("saved_note_id", id) })
-
-// আগের screen (যেমন NoteDetail বা NotesList)
-composable<NotesList> { entry ->
-    entry.ResultEffect<Long>("saved_note_id") { id -> snackbar.show("নোট সংরক্ষিত") }
-    NotesRoute(/* ... */)
-}
-```
-
-### Custom object result
-
-`SavedStateHandle`-এ শুধু Bundle-এ রাখা যায় এমন type যায় — primitive, String, **Parcelable**, তাদের list। তাই:
-
-```kotlin
-@Parcelize
-data class PickedSubject(val id: String, val name: String) : Parcelable
-
-// পাঠাও
-navController.sendResult("picked_subject", PickedSubject("k", "Kotlin"))
-
-// শোনো
-entry.ResultEffect<PickedSubject>("picked_subject") { vm.setSubject(it.name) }
-```
-
-শুধু `@Serializable` হলে JSON string বানিয়ে পাঠাও: `sendResult("x", Json.encodeToString(obj))`, পড়তে `Json.decodeFromString<T>(it)`।
-
-> অনেক সময় result লাগেই না: editor repository-তে save করে, list repository-র Flow থেকে নিজে আপডেট পায়। Result শুধু "সংরক্ষিত" জাতীয় UI বার্তা বা picker-এর জন্য।
-
----
-
-## 🔟 ViewModel থেকে navigation trigger
-
-ViewModel `NavController` রাখবে না (Activity-র object — leak, test কঠিন)। দুটো পথ:
-
-**ক) State দিয়ে** — সবচেয়ে নিরাপদ:
-
-```kotlin
-data class EditorUiState(val title: String = "", val savedNoteId: Long? = null)
-
-@Composable
-fun NoteEditorRoute(onSaved: (Long) -> Unit, vm: NoteEditorViewModel = hiltViewModel()) {
-    val state by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(state.savedNoteId) {
-        state.savedNoteId?.let { id ->
-            onSaved(id)
-            vm.onNavigated()                 // savedNoteId = null — দুবার navigate না
-        }
-    }
-    NoteEditorScreen(state, onTitle = vm::onTitle, onSave = vm::save)
-}
-```
-
-**খ) One-off event (Channel)** — অধ্যায় ১২-এর pattern:
-
-```kotlin
-// ViewModel
-private val _events = Channel<EditorEvent>(Channel.BUFFERED)
-val events = _events.receiveAsFlow()
-fun save() = viewModelScope.launch { val id = repo.save(...); _events.send(EditorEvent.Saved(id)) }
-
-// Route
-LaunchedEffect(Unit) {
-    vm.events.collect { if (it is EditorEvent.Saved) onSaved(it.id) }
-}
-```
-
-> Composable body-তে সরাসরি `navController.navigate(...)` লিখো না (event/effect-এর বাইরে) — প্রতি recomposition-এ navigate হয়ে loop।
-
----
-
-## 1️⃣1️⃣ Dialog destination ও transition animation
-
-### Dialog destination
-
-```kotlin
-dialog<ConfirmDelete> {
-    ConfirmDeleteDialog(onConfirm = { /* ... */ }, onDismiss = navController::popBackStack)
-}
-navController.navigate(ConfirmDelete(noteId))
-```
-
-Back stack-এ বসে, Back চাপলে বন্ধ, deep link-ও দেওয়া যায়। সরল নিশ্চিতকরণ dialog-এর জন্য screen-এর local state (`var show by remember`, 7.4) যথেষ্ট — dialog destination তখন, যখন একাধিক screen থেকে খোলে বা নিজের ViewModel লাগে।
-
-### Transition
-
-```kotlin
-NavHost(
-    navController, startDestination = MainGraph,
-    enterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(300)) },
-    exitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(300)) },
-    popEnterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(300)) },
-    popExitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(300)) },
-) { /* ... */ }
-
-// নির্দিষ্ট destination-এ আলাদা
-composable<NoteEditor>(
-    enterTransition = { slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Up) },
-    popExitTransition = { slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Down) },
-) { /* ... */ }
-```
-
-Tab বদলে slide না, শুধু fade ভালো দেখায় — lambda-র ভেতরে `initialState.destination` / `targetState.destination` দেখে আলাদা transition ফেরত দিতে পারো। List থেকে detail-এ ছবি "উড়ে যাওয়া" — `SharedTransitionLayout` (অধ্যায় ১১)।
-
----
-
-## 1️⃣2️⃣ Deep link
+## 1️⃣4️⃣ Deep link
 
 ### Manifest
 
@@ -1217,18 +1238,70 @@ Logged-out অবস্থায় deep link এলে: link-টা (`intent.da
 
 ---
 
-## 1️⃣3️⃣ Back, Up ও predictive back
+## 1️⃣5️⃣ Navigation test
 
-- **Back** (system gesture/বাটন): ওপরেরটা pop; root-এ থাকলে Activity শেষ। NavHost নিজে handle করে।
-- **Up** (top bar-এর ←): `navigateUp()` — app-এর hierarchy-তে এক ধাপ ওপরে।
-- নিজের আচরণ: `BackHandler(enabled = hasUnsavedChanges) { showDiscardDialog = true }` — enabled থাকলে NavHost-এর আগে এটা পায়।
-- Android 14+ **predictive back** — Back gesture টানার সময় আগের screen উঁকি দেয়। Manifest-এ `android:enableOnBackInvokedCallback="true"` (target 35+ এ ডিফল্ট চালু)। Navigation Compose-এর নতুন version এটা animation সহ সমর্থন করে। পুরনো `onBackPressed()` override deprecated — `BackHandler`/`OnBackPressedCallback` ব্যবহার করো।
+```kotlin
+// androidTest
+class NavigationTest {
+    @get:Rule val rule = createComposeRule()
+    private lateinit var navController: TestNavHostController
+
+    @Before fun setUp() {
+        rule.setContent {
+            navController = TestNavHostController(LocalContext.current).apply {
+                navigatorProvider.addNavigator(ComposeNavigator())
+                navigatorProvider.addNavigator(DialogNavigator())
+            }
+            StudyApp(isLoggedIn = true, appState = StudyAppState(navController))
+        }
+    }
+
+    private inline fun <reified T : Any> assertAt() =
+        assertTrue(navController.currentDestination?.hasRoute<T>() == true)
+
+    @Test fun startsAtNotesList() = assertAt<NotesList>()
+
+    @Test fun newNoteFlow_isClearedAfterSave() {
+        rule.onNodeWithText("নতুন নোট").performClick()
+        assertAt<PickSubject>()
+        rule.onNodeWithText("Kotlin").performClick(); rule.onNodeWithText("পরের").performClick()
+        rule.onNodeWithTag("body").performTextInput("coroutine scope")
+        rule.onNodeWithText("পরের").performClick()
+        rule.onNodeWithText("সংরক্ষণ").performClick()
+        rule.waitUntil { navController.currentDestination?.hasRoute<NoteDetail>() == true }
+        // wizard-এর কোনো entry stack-এ নেই
+        assertTrue(runCatching { navController.getBackStackEntry<PickSubject>() }.isFailure)
+    }
+
+    @Test fun tabState_isRestored() {
+        rule.runOnUiThread { navController.navigate(SubjectNotes("Kotlin")) }
+        rule.onNodeWithText("খোঁজো").performClick()
+        assertAt<Search>()
+        rule.onNodeWithText("নোট").performClick()
+        assertAt<SubjectNotes>()                              // আগের জায়গায় ফিরেছে
+    }
+
+    @Test fun customObjectRoute_roundTrips() {
+        val filter = NoteFilter(subject = "Room", tags = listOf("a/b & c"), onlyPinned = true)
+        rule.runOnUiThread { navController.navigate(FilteredNotes(filter)) }
+        val route = navController.currentBackStackEntry!!.toRoute<FilteredNotes>()
+        assertEquals(filter, route.filter)                   // '/' ও '&' সহ লেখা encode/decode ঠিক
+    }
+
+    @Test fun invalidDeepLink_showsMissing() {
+        rule.runOnUiThread { navController.navigate(NoteDetail(noteId = -5)) }
+        rule.onNodeWithText("নোটটা আর নেই").assertIsDisplayed()
+    }
+}
+```
+
+`NoteFilterNavType`-এর জন্য JVM unit test-ও লেখা যায় — `serializeAsValue` → `parseValue` করে আগের object ফেরত আসে কিনা।
 
 ---
 
-## 1️⃣4️⃣ Navigation 3 — back stack তোমার হাতে
+## 1️⃣6️⃣ Navigation 3 — back stack তোমার হাতে
 
-Navigation 3 আলাদা library। মূল ধারণা: **navigation state = তোমার নিজের list**। ঠিক অংশ ০-এর হাতে লেখা মডেল, কিন্তু save/restore, ViewModel scope, saveable state, animation সব সহ।
+Navigation 3 আলাদা library। মূল ধারণা: **navigation state = তোমার নিজের list**। ঠিক অংশ ১-এর হাতে লেখা মডেল, কিন্তু save/restore, ViewModel scope, saveable state, animation সব সহ।
 
 ```kotlin
 // dependency: androidx.navigation3:navigation3-runtime, navigation3-ui,
@@ -1294,12 +1367,6 @@ NavDisplay(backStack = backStack, onBack = { backStack.removeLastOrNull() }, ent
 
 ---
 
-## ❓ কেন Navigation library
-
-- Back stack, state save/restore, process death, deep link, animation — নিজে লিখলে ভুল হয়
-- প্রতি destination ও প্রতি graph-এর ViewModel scope বিনা খরচে
-- Up/Back আচরণ Android নিয়ম মেনে; tab-এর multiple back stack এক লাইনের option-এ
-
 ## ⚖️ কখন কোনটা
 
 | পরিস্থিতি | সিদ্ধান্ত |
@@ -1318,64 +1385,7 @@ NavDisplay(backStack = backStack, onBack = { backStack.removeLastOrNull() }, ent
 | প্রতি tab-এ আলাদা NavHost | এড়াও (স্বাধীন ছোট flow ছাড়া) |
 | আলাদা app/system screen (camera, share) | Intent / Activity Result API (অধ্যায় ১৪) |
 
-## 🧪 Navigation test
-
-```kotlin
-// androidTest
-class NavigationTest {
-    @get:Rule val rule = createComposeRule()
-    private lateinit var navController: TestNavHostController
-
-    @Before fun setUp() {
-        rule.setContent {
-            navController = TestNavHostController(LocalContext.current).apply {
-                navigatorProvider.addNavigator(ComposeNavigator())
-                navigatorProvider.addNavigator(DialogNavigator())
-            }
-            StudyApp(isLoggedIn = true, appState = StudyAppState(navController))
-        }
-    }
-
-    private inline fun <reified T : Any> assertAt() =
-        assertTrue(navController.currentDestination?.hasRoute<T>() == true)
-
-    @Test fun startsAtNotesList() = assertAt<NotesList>()
-
-    @Test fun newNoteFlow_isClearedAfterSave() {
-        rule.onNodeWithText("নতুন নোট").performClick()
-        assertAt<PickSubject>()
-        rule.onNodeWithText("Kotlin").performClick(); rule.onNodeWithText("পরের").performClick()
-        rule.onNodeWithTag("body").performTextInput("coroutine scope")
-        rule.onNodeWithText("পরের").performClick()
-        rule.onNodeWithText("সংরক্ষণ").performClick()
-        rule.waitUntil { navController.currentDestination?.hasRoute<NoteDetail>() == true }
-        // wizard-এর কোনো entry stack-এ নেই
-        assertTrue(runCatching { navController.getBackStackEntry<PickSubject>() }.isFailure)
-    }
-
-    @Test fun tabState_isRestored() {
-        rule.runOnUiThread { navController.navigate(SubjectNotes("Kotlin")) }
-        rule.onNodeWithText("খোঁজো").performClick()
-        assertAt<Search>()
-        rule.onNodeWithText("নোট").performClick()
-        assertAt<SubjectNotes>()                              // আগের জায়গায় ফিরেছে
-    }
-
-    @Test fun customObjectRoute_roundTrips() {
-        val filter = NoteFilter(subject = "Room", tags = listOf("a/b & c"), onlyPinned = true)
-        rule.runOnUiThread { navController.navigate(FilteredNotes(filter)) }
-        val route = navController.currentBackStackEntry!!.toRoute<FilteredNotes>()
-        assertEquals(filter, route.filter)                   // '/' ও '&' সহ লেখা encode/decode ঠিক
-    }
-
-    @Test fun invalidDeepLink_showsMissing() {
-        rule.runOnUiThread { navController.navigate(NoteDetail(noteId = -5)) }
-        rule.onNodeWithText("নোটটা আর নেই").assertIsDisplayed()
-    }
-}
-```
-
-`NoteFilterNavType`-এর জন্য JVM unit test-ও লেখা যায় — `serializeAsValue` → `parseValue` করে আগের object ফেরত আসে কিনা।
+---
 
 ## 🔍 Code walkthrough
 
@@ -1386,6 +1396,8 @@ class NavigationTest {
 - `FilteredNotes(filter: NoteFilter)` — `typeMap` destination-এ ও ViewModel-এর `toRoute`-এ দুই জায়গায়ই লাগে, তাই `NavTypeMaps`-এ এক জায়গায়।
 - `sendResult`/`ResultEffect` — result `SavedStateHandle`-এ, পড়ার পর মুছে ফেলা হয়।
 - Detail ViewModel deep link-এর ID validate করে; ভুল হলে Missing state।
+
+---
 
 ## 🐞 Common mistakes
 
@@ -1407,6 +1419,8 @@ class NavigationTest {
 | Result পড়ে মুছে না ফেলা | Rotate-এ আবার snackbar | `savedStateHandle.remove(key)` |
 | Deep link-এর input বিশ্বাস | Crash বা অন্যের data | Validate + server-side authorization |
 
+---
+
 ## 🏋️ অনুশীলন
 
 1. **সহজ:** `Settings` → `About` যোগ করো, top bar-এ Up বাটন যা শুধু `previousBackStackEntry != null` হলে দেখায়।
@@ -1416,7 +1430,7 @@ class NavigationTest {
 5. **মাঝারি — navigation state:** `StudyAppState`-এ `currentTitle` যোগ করো যা route দেখে top bar-এর শিরোনাম দেয় (SubjectNotes-এ বিষয়ের নাম)। Destination বদলে log-এ লেখো `currentBackStackEntryFlow` দিয়ে।
 6. **কঠিন — conditional:** Logged out অবস্থায় `https://studynotes.example.com/note/3` এলে login দেখাও; login-এর পর সরাসরি NoteDetail(3), আর Back চাপলে NotesList (login না)।
 7. **কঠিন — custom result:** Editor থেকে "বিষয় বাছো" screen-এ যাও, `PickedSubject` (Parcelable) result নিয়ে ফেরো; rotate করলে result দুবার প্রয়োগ হচ্ছে না — test দিয়ে প্রমাণ করো।
-8. **কঠিন — Navigation 3:** অংশ ১৪-এর per-tab back stack দিয়ে একই app বানাও, যেখানে Detail প্রতিটা tab-এর ভেতরে খোলে আর bottom bar দেখা যায়।
+8. **কঠিন — Navigation 3:** অংশ ১৬-এর per-tab back stack দিয়ে একই app বানাও, যেখানে Detail প্রতিটা tab-এর ভেতরে খোলে আর bottom bar দেখা যায়।
 
 ```quiz
 Route-এ `NoteFilter` (data class) পাঠাতে কী লাগে?
@@ -1450,6 +1464,8 @@ Login সফল হওয়ার পর Back চাপলে যেন login s
 > popUpTo inclusive দিয়ে auth graph-এর সব entry back stack থেকে সরে যায়।
 ```
 
+---
+
 ## ✅ Checkpoint
 
 - [ ] Back stack entry-র lifecycle, ViewModel ও SavedState কোথায় থাকে বোঝাতে পারো
@@ -1461,6 +1477,8 @@ Login সফল হওয়ার পর Back চাপলে যেন login s
 - [ ] Bottom navigation-এ প্রতি tab-এর stack রাখতে পারো
 - [ ] Result (custom object সহ) ফেরত, dialog destination, transition, deep link, conditional navigation করতে পারো
 - [ ] Navigation test লিখতে পারো; Navigation 3-এর মডেল ব্যাখ্যা করতে পারো
+
+---
 
 ## 📚 Official references
 

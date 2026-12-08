@@ -20,7 +20,7 @@ const LESSONS = [
   ['10-side-effects', 'Compose lifecycle ও side effects', 'Part 2 — Android ও Compose'],
   ['11-animation', 'Animation, gesture ও adaptive UI', 'Part 2 — Android ও Compose'],
   ['12-flow', 'Flow, StateFlow ও SharedFlow', 'Part 2 — Android ও Compose'],
-  ['13-navigation', 'Navigation ও back stack', 'Part 3 — Navigation ও architecture'],
+  ['13-navigation', 'Compose Navigation', 'Part 3 — Navigation ও architecture'],
   ['14-components', 'Activity, Intent ও app components', 'Part 3 — Navigation ও architecture'],
   ['14.1-views-fragments', 'XML View, RecyclerView, Fragment ও interop', 'Part 3 — Navigation ও architecture'],
   ['15-architecture', 'ViewModel, repository ও Hilt', 'Part 3 — Navigation ও architecture'],
