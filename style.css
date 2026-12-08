@@ -53,7 +53,7 @@ aside {
 #nav a:hover { background: var(--panel2); color: var(--text); }
 #nav a.active { background: var(--accent-soft); color: var(--text); border-left-color: var(--accent); font-weight: 500; }
 #nav a.seen:not(.active) .num::after { content: ' ✓'; color: var(--ok); }
-#nav .num { font-family: 'JetBrains Mono', monospace; font-size: 12px; opacity: .6; padding-top: 3px; min-width: 32px; }
+#nav .num { font-family: 'JetBrains Mono', monospace; font-size: 12px; opacity: .6; padding-top: 3px; min-width: 40px; }
 
 /* Content */
 main { padding: 40px clamp(18px, 5vw, 64px) 90px; max-width: 860px; width: 100%; }

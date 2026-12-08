@@ -13,6 +13,8 @@
 
 - অধ্যায় ৬
 
+> এই অধ্যায় পুরো ছবিটা এক নজরে দেখায়। প্রতিটা অংশ বিস্তারিত, ধাপে ধাপে আছে পরের চারটা অধ্যায়ে: [7.1 Layout গভীরে](#07.1-layouts), [7.2 Modifier](#07.2-modifiers), [7.3 Text, Image, Button ও input](#07.3-basic-components), [7.4 Card, dialog, sheet, navigation](#07.4-container-components)।
+
 ## 💡 মূল ধারণা
 
 ### তিনটা মৌলিক layout

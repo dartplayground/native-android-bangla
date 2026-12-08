@@ -404,6 +404,8 @@ System camera app দিয়ে ছবি তুলতে (`ActivityResultCont
 - [ ] Manifest component নিরাপদ রাখার নিয়ম জানো
 - [ ] Compose থেকে share, camera, document picker খুলতে পারো
 
+> পুরনো XML layout, RecyclerView আর Fragment-এর জগৎ (আর Compose-এর সাথে জোড়া) পরের অধ্যায় [14.1](#14.1-views-fragments)-এ।
+
 ## 📚 Official references
 
 - [Application fundamentals](https://developer.android.com/guide/components/fundamentals)

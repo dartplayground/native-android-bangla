@@ -11,6 +11,10 @@ const LESSONS = [
   ['05-coroutines', 'Coroutine-এর মানসিক মডেল', 'Part 1 — Kotlin foundation'],
   ['06-first-compose', 'প্রথম Compose screen', 'Part 2 — Android ও Compose'],
   ['07-layout', 'Layout, Modifier ও Material Design', 'Part 2 — Android ও Compose'],
+  ['07.1-layouts', 'Layout গভীরে: Row, Column, Box থেকে custom Layout', 'Part 2 — Android ও Compose'],
+  ['07.2-modifiers', 'Modifier সম্পূর্ণ গাইড', 'Part 2 — Android ও Compose'],
+  ['07.3-basic-components', 'Component: Text, Image, Button ও input', 'Part 2 — Android ও Compose'],
+  ['07.4-container-components', 'Component: Card, dialog, sheet, navigation ও feedback', 'Part 2 — Android ও Compose'],
   ['08-state', 'Compose state ও recomposition', 'Part 2 — Android ও Compose'],
   ['09-hoisting', 'State hoisting ও UDF', 'Part 2 — Android ও Compose'],
   ['10-side-effects', 'Compose lifecycle ও side effects', 'Part 2 — Android ও Compose'],
@@ -18,6 +22,7 @@ const LESSONS = [
   ['12-flow', 'Flow, StateFlow ও SharedFlow', 'Part 2 — Android ও Compose'],
   ['13-navigation', 'Navigation ও back stack', 'Part 3 — Navigation ও architecture'],
   ['14-components', 'Activity, Intent ও app components', 'Part 3 — Navigation ও architecture'],
+  ['14.1-views-fragments', 'XML View, RecyclerView, Fragment ও interop', 'Part 3 — Navigation ও architecture'],
   ['15-architecture', 'ViewModel, repository ও Hilt', 'Part 3 — Navigation ও architecture'],
   ['16-retrofit', 'Retrofit ও API error model', 'Part 4 — Data ও offline-first'],
   ['17-room', 'Room ও schema migration', 'Part 4 — Data ও offline-first'],
@@ -55,7 +60,7 @@ function buildNav(current) {
   LESSONS.forEach(([id, title, part], i) => {
     if (part !== group) { group = part; html += `<div class="nav-group">${part}</div>`; }
     html += `<a href="#${id}" class="${id === current ? 'active' : ''} ${visited.has(id) ? 'seen' : ''}">
-      <span class="num">${String(i).padStart(2, '0')}</span>${title}</a>`;
+      <span class="num">${id.split('-')[0]}</span>${title}</a>`;
   });
   nav.innerHTML = html;
   const pct = Math.round((visited.size / LESSONS.length) * 100);
@@ -94,7 +99,7 @@ async function render() {
   const md = await fetch(`lessons/${id}.md`).then((r) => r.text());
   content.innerHTML = marked.parse(md);
   content.querySelector('h1')?.insertAdjacentHTML('afterend',
-    `<div class="meta"><span>${LESSONS[idx][2]}</span><span>অধ্যায় ${idx} / ${LESSONS.length - 1}</span></div>`);
+    `<div class="meta"><span>${LESSONS[idx][2]}</span><span>অধ্যায় ${id.split('-')[0]}</span></div>`);
 
   const mermaids = [];
   content.querySelectorAll('pre > code').forEach((code) => {
