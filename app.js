@@ -15,7 +15,7 @@ const LESSONS = [
   ['07.2-modifiers', 'Modifier সম্পূর্ণ গাইড', 'Part 2 — Android ও Compose'],
   ['07.3-basic-components', 'Component: Text, Image, Button ও input', 'Part 2 — Android ও Compose'],
   ['07.4-container-components', 'Component: Card, dialog, sheet, navigation ও feedback', 'Part 2 — Android ও Compose'],
-  ['08-state', 'Compose state ও recomposition', 'Part 2 — Android ও Compose'],
+  ['08-state', 'State management: state, recomposition ও কোথায় রাখবে', 'Part 2 — Android ও Compose'],
   ['09-hoisting', 'State hoisting ও UDF', 'Part 2 — Android ও Compose'],
   ['10-side-effects', 'Compose lifecycle ও side effects', 'Part 2 — Android ও Compose'],
   ['11-animation', 'Animation, gesture ও adaptive UI', 'Part 2 — Android ও Compose'],
